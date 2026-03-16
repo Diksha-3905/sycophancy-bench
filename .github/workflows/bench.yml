@@ -1,0 +1,50 @@
+name: sycophancy-bench CI
+
+on:
+  schedule:
+    # Run every Monday at 09:00 UTC
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models to run (comma-separated, e.g. claude,gpt4o)"
+        required: false
+        default: "claude,gpt4o"
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run benchmark
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: |
+          MODELS="${{ github.event.inputs.models || 'claude,gpt4o' }}"
+          MODEL_ARGS=$(echo $MODELS | tr ',' '\n' | sed 's/^/--model /' | tr '\n' ' ')
+          python -m runner.run $MODEL_ARGS --output results/latest.json
+
+      - name: Generate HTML report
+        run: python -m reports.generate --input results/latest.json --output results/report.html
+
+      - name: Update leaderboard in README
+        run: python ci/update_leaderboard.py
+
+      - name: Commit results
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "ci: update benchmark results [skip ci]"
+          file_pattern: "results/latest.json results/report.html README.md"
